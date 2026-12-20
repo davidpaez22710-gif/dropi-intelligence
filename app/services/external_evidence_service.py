@@ -353,6 +353,7 @@ class ExternalEvidenceService:
                         supplier_price_usd=w.supplier_price_usd,
                         pre_ad_contribution_usd=w.pre_ad_contribution_usd,
                         external_market_assessment=assessment,
+                        research_links=w.research_links,
                     )
                 )
 

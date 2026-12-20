@@ -51,6 +51,7 @@ from app.services.external_evidence_service import (
     ExternalEvidenceService,
 )
 from app.services.ingest_service import AttributionConflictError, IngestService
+from app.services.research_links_service import ResearchLinksBundle, build_ecuador_research_links
 from app.services.scoring import ScoringService
 from app.services.watchlist_service import (
     VariantNotFoundError,
@@ -361,6 +362,18 @@ def delete_watchlist_item(
 def get_local_csrf_token(request: Request, response: Response) -> CsrfTokenResponse:
     response.headers["Cache-Control"] = "no-store"
     return CsrfTokenResponse(csrf_token=str(request.app.state.csrf_token))
+
+
+@router.get(
+    "/api/v1/research-links",
+    response_model=ResearchLinksBundle,
+    tags=["external_evidence"],
+)
+def get_ecuador_research_links(
+    q: str = Query(default="", max_length=160),
+) -> ResearchLinksBundle:
+    """Helper stateless de solo lectura para generar enlaces HITL Ecuador sin tocar SQLite."""
+    return build_ecuador_research_links(q)
 
 
 @router.get(

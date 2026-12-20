@@ -9,6 +9,8 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from app.services.research_links_service import ResearchLinksBundle
+
 ExternalSourceType = Literal[
     "MERCADOLIBRE_EC_HITL",
     "META_ADS_LIBRARY_HITL",
@@ -487,6 +489,7 @@ class WatchlistMarketValidationItem(BaseModel):
     pre_ad_contribution_usd: Decimal | None = None
     # Bloque externo independiente (Fase 2B v1.3)
     external_market_assessment: ExternalMarketAssessment
+    research_links: ResearchLinksBundle | None = None
 
 
 class WatchlistMarketValidationResponse(BaseModel):

@@ -5,6 +5,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.services.comparison_service import ComparisonEntry
+from app.services.research_links_service import ResearchLinksBundle
 
 WatchlistPriority = Literal["HIGH", "MEDIUM", "LOW"]
 WatchlistReason = Literal[
@@ -81,6 +82,7 @@ class WatchlistItemResponse(BaseModel):
     projected_sale_price_usd: Decimal
     supplier_price_usd: Decimal
     pre_ad_contribution_usd: Decimal | None = None
+    research_links: ResearchLinksBundle | None = None
     created_at_utc: str
     updated_at_utc: str
 

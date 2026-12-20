@@ -829,6 +829,10 @@ async function loadWatchlistView() {
         tr.appendChild(tdAct);
 
         tbody.appendChild(tr);
+
+        if (it.research_links) {
+          tbody.appendChild(buildResearchRow(it.product_id, it.research_links, 9));
+        }
       });
     }
 
@@ -836,6 +840,64 @@ async function loadWatchlistView() {
   } catch (err) {
     showError("Error al cargar Watchlist: " + err.message);
   }
+}
+
+function buildResearchRow(productId, initialLinks, colSpan) {
+  const tr = el("tr", "research-row");
+  const td = el("td");
+  td.colSpan = colSpan;
+
+  const box = el("div", "research-box");
+  box.appendChild(el("span", "research-label", "Investigación Externa (EC):"));
+
+  const input = document.createElement("input");
+  input.type = "text";
+  input.className = "input research-query-input";
+  input.value = initialLinks.sanitized_query || "";
+  input.setAttribute("aria-label", "Término de investigación externa para producto #" + productId);
+  input.placeholder = "Ajustar término de búsqueda (solo local)...";
+  box.appendChild(input);
+
+  const bar = el("div", "research-links-bar");
+  const linkDefs = [
+    ["mercadolibre_ec", "Mercado Libre EC"],
+    ["meta_ad_library_ec", "Meta Ad Library (EC)"],
+    ["tiktok_search", "TikTok"],
+    ["tiktok_creative_center", "TikTok Creative Center"],
+    ["google_trends_ec_30d", "Google Trends (30d)"],
+    ["google_trends_ec_90d", "Google Trends (90d)"],
+  ];
+  const anchors = {};
+  linkDefs.forEach(([key, label]) => {
+    const a = el("a", "btn btn-secondary btn-sm research-link", label);
+    a.href = initialLinks[key];
+    a.target = "_blank";
+    a.rel = "noopener noreferrer";
+    anchors[key] = a;
+    bar.appendChild(a);
+  });
+  box.appendChild(bar);
+
+  let timerId = null;
+  input.addEventListener("input", () => {
+    if (timerId !== null) clearTimeout(timerId);
+    timerId = setTimeout(async () => {
+      try {
+        const updated = await apiFetch("/api/v1/research-links?q=" + encodeURIComponent(input.value));
+        linkDefs.forEach(([key]) => {
+          if (updated && updated[key]) {
+            anchors[key].href = updated[key];
+          }
+        });
+      } catch (_) {
+        // Silencioso en edición local de término; conserva enlaces previos válidos
+      }
+    }, 200);
+  });
+
+  td.appendChild(box);
+  tr.appendChild(td);
+  return tr;
 }
 
 async function saveWatchlistItem(event) {

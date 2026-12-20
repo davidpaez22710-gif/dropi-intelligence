@@ -22,6 +22,7 @@ from app.schemas.phase2a import (
     WatchlistUpsertRequest,
 )
 from app.services.dashboard_service import ProductNotFoundError
+from app.services.research_links_service import build_ecuador_research_links
 from app.services.scoring import (
     GUAYAQUIL_CITY_ID,
     QUITO_CITY_ID,
@@ -502,6 +503,7 @@ class WatchlistService:
             projected_sale_price_usd=fin.projected_sale_price_usd,
             supplier_price_usd=fin.supplier_price_usd,
             pre_ad_contribution_usd=fin.pre_ad_contribution_usd,
+            research_links=build_ecuador_research_links(str(row["name"])),
             created_at_utc=str(row["created_at_utc"]),
             updated_at_utc=str(row["updated_at_utc"]),
         )
