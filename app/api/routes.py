@@ -9,6 +9,7 @@ from fastapi.responses import FileResponse
 
 from app.config import Settings, settings as default_settings
 from app.db.database import Database
+from app.schemas.cod_simulator import CodSensitivityRequest, CodSensitivityResponse
 from app.schemas.dashboard import (
     AuditLogResponse,
     DashboardSummaryResponse,
@@ -39,6 +40,7 @@ from app.schemas.phase2b import (
 )
 from app.schemas.radar import RadarOpportunitiesResponse
 from app.security.allowlist import ALLOWED_MCP_TOOLS
+from app.services.cod_simulator_service import simulate_cod_sensitivity
 from app.services.comparison_service import HistoricalComparisonService, RunComparisonError
 from app.services.dashboard_service import (
     DashboardQueryService,
@@ -362,6 +364,18 @@ def delete_watchlist_item(
 def get_local_csrf_token(request: Request, response: Response) -> CsrfTokenResponse:
     response.headers["Cache-Control"] = "no-store"
     return CsrfTokenResponse(csrf_token=str(request.app.state.csrf_token))
+
+
+@router.post(
+    "/api/v1/cod-simulator/simulate",
+    response_model=CodSensitivityResponse,
+    tags=["cod_simulator"],
+)
+def simulate_cod_sensitivity_endpoint(
+    payload: CodSensitivityRequest,
+) -> CodSensitivityResponse:
+    """Simulador determinista de sensibilidad COD en memoria (Decimal, cero escrituras SQLite)."""
+    return simulate_cod_sensitivity(payload)
 
 
 @router.get(

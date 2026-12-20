@@ -822,10 +822,17 @@ async function loadWatchlistView() {
         tr.appendChild(tdSnap);
 
         const tdAct = el("td");
+        const actWrap = el("div", "action-stack");
+        const btnSim = el("button", "btn btn-primary btn-sm", "Simular COD");
+        btnSim.type = "button";
+        btnSim.addEventListener("click", () => openCodSensitivityModal(it));
+        actWrap.appendChild(btnSim);
+
         const btnDel = el("button", "btn btn-secondary btn-sm", "Quitar");
         btnDel.type = "button";
         btnDel.addEventListener("click", () => removeWatchlistItem(it.product_id));
-        tdAct.appendChild(btnDel);
+        actWrap.appendChild(btnDel);
+        tdAct.appendChild(actWrap);
         tr.appendChild(tdAct);
 
         tbody.appendChild(tr);
@@ -1216,6 +1223,245 @@ async function patchExternalEvidenceStatus(evidenceId, newStatus) {
   } catch (err) {
     showError("Error al actualizar estado de evidencia: " + err.message);
   }
+}
+
+/* ======================== I. SIMULADOR DE SENSIBILIDAD COD (MODAL WATCHLIST) ======================== */
+async function openCodSensitivityModal(wlItem) {
+  const existing = document.getElementById("cod-sensitivity-modal");
+  if (existing) existing.remove();
+
+  let uioMin = null;
+  let gyeMin = null;
+  let worstShip = null;
+  let baseUnitPrice = wlItem.projected_sale_price_usd ? String(wlItem.projected_sale_price_usd) : "30.00";
+  let baseUnitCost = wlItem.supplier_price_usd ? String(wlItem.supplier_price_usd) : "10.00";
+
+  try {
+    const detail = await apiFetch("/api/v1/products/" + encodeURIComponent(wlItem.product_id));
+    if (detail && detail.financials) {
+      if (detail.financials.projected_sale_price_usd !== null) baseUnitPrice = String(detail.financials.projected_sale_price_usd);
+      if (detail.financials.supplier_price_usd !== null) baseUnitCost = String(detail.financials.supplier_price_usd);
+      if (detail.financials.worst_case_shipping_usd !== null) worstShip = String(detail.financials.worst_case_shipping_usd);
+    }
+    if (detail && Array.isArray(detail.shipping_quotes)) {
+      detail.shipping_quotes.forEach((q) => {
+        if (!q.cash_on_delivery || q.shipping_cost_usd === null) return;
+        const c = Number(q.shipping_cost_usd);
+        if (Number.isNaN(c) || c <= 0) return;
+        if (q.city_id === 802 && (uioMin === null || c < Number(uioMin))) uioMin = String(q.shipping_cost_usd);
+        if (q.city_id === 732 && (gyeMin === null || c < Number(gyeMin))) gyeMin = String(q.shipping_cost_usd);
+      });
+    }
+  } catch (_) {
+    // Si no se puede precargar detalle, permitir ingreso manual con valores del ítem Watchlist
+  }
+
+  const initialShip = worstShip || uioMin || gyeMin || "5.50";
+
+  const backdrop = el("div", "cod-modal-backdrop");
+  backdrop.id = "cod-sensitivity-modal";
+  backdrop.setAttribute("role", "dialog");
+  backdrop.setAttribute("aria-modal", "true");
+
+  const panel = el("div", "cod-modal-panel");
+  const header = el("div", "cod-modal-header");
+  const titleWrap = el("div");
+  titleWrap.appendChild(el("h2", null, "Simulador de Sensibilidad COD — #" + wlItem.product_id));
+  titleWrap.appendChild(el("div", "field-note", wlItem.name));
+  header.appendChild(titleWrap);
+
+  const btnClose = el("button", "btn btn-secondary btn-sm", "Cerrar");
+  btnClose.type = "button";
+  btnClose.addEventListener("click", () => backdrop.remove());
+  header.appendChild(btnClose);
+  panel.appendChild(header);
+
+  const notice = el(
+    "div",
+    "alert alert-warning",
+    "Simulación exploratoria en memoria (Decimal). No se guarda en SQLite y no modifica dropi_score_v1 ni el Hard Gatekeeper."
+  );
+  panel.appendChild(notice);
+
+  const errBox = el("div", "alert alert-error hidden");
+  panel.appendChild(errBox);
+
+  const form = document.createElement("form");
+  form.className = "sim-form";
+
+  function addField(labelTxt, inputNode) {
+    const wrap = el("label", "form-field");
+    wrap.appendChild(el("span", null, labelTxt));
+    wrap.appendChild(inputNode);
+    form.appendChild(wrap);
+  }
+
+  const unitsSel = document.createElement("select");
+  unitsSel.className = "select";
+  [
+    ["1", "1x (Unidad)"],
+    ["2", "2x (Combo x2)"],
+    ["3", "3x (Combo x3)"],
+  ].forEach(([val, txt]) => {
+    const o = el("option", null, txt);
+    o.value = val;
+    unitsSel.appendChild(o);
+  });
+  addField("Unidades por pedido (Combo)", unitsSel);
+
+  const priceInput = document.createElement("input");
+  priceInput.type = "number";
+  priceInput.step = "0.01";
+  priceInput.min = "0.01";
+  priceInput.className = "input";
+  priceInput.value = baseUnitPrice;
+  addField("Precio de venta total (PVP USD)", priceInput);
+
+  const costInput = document.createElement("input");
+  costInput.type = "number";
+  costInput.step = "0.01";
+  costInput.min = "0";
+  costInput.className = "input";
+  costInput.value = baseUnitCost;
+  addField("Costo unitario Dropi (USD)", costInput);
+
+  const shipInput = document.createElement("input");
+  shipInput.type = "number";
+  shipInput.step = "0.01";
+  shipInput.min = "0";
+  shipInput.className = "input";
+  shipInput.value = initialShip;
+  addField("Flete de envío (USD)", shipInput);
+
+  const retShipInput = document.createElement("input");
+  retShipInput.type = "number";
+  retShipInput.step = "0.01";
+  retShipInput.min = "0";
+  retShipInput.className = "input";
+  retShipInput.value = initialShip;
+  addField("Flete de devolución (USD)", retShipInput);
+
+  const cpaInput = document.createElement("input");
+  cpaInput.type = "number";
+  cpaInput.step = "0.01";
+  cpaInput.min = "0";
+  cpaInput.className = "input";
+  cpaInput.value = "6.00";
+  addField("CPA objetivo (USD)", cpaInput);
+
+  const retPctInput = document.createElement("input");
+  retPctInput.type = "number";
+  retPctInput.step = "1";
+  retPctInput.min = "0";
+  retPctInput.max = "95";
+  retPctInput.className = "input";
+  retPctInput.value = "20";
+  addField("Tasa de devolución esperada (%)", retPctInput);
+
+  const actDiv = el("div", "form-actions");
+  const btnCalc = el("button", "btn btn-primary", "Calcular Sensibilidad");
+  btnCalc.type = "submit";
+  actDiv.appendChild(btnCalc);
+  form.appendChild(actDiv);
+  panel.appendChild(form);
+
+  if (uioMin !== null || gyeMin !== null) {
+    const presetBar = el("div", "badge-row");
+    presetBar.appendChild(el("span", "research-label", "Flete observado:"));
+    if (uioMin !== null) {
+      const bUio = el("button", "btn btn-secondary btn-sm", "Quito ($" + uioMin + ")");
+      bUio.type = "button";
+      bUio.addEventListener("click", () => {
+        shipInput.value = uioMin;
+        retShipInput.value = uioMin;
+        runCodCalc();
+      });
+      presetBar.appendChild(bUio);
+    }
+    if (gyeMin !== null) {
+      const bGye = el("button", "btn btn-secondary btn-sm", "Guayaquil ($" + gyeMin + ")");
+      bGye.type = "button";
+      bGye.addEventListener("click", () => {
+        shipInput.value = gyeMin;
+        retShipInput.value = gyeMin;
+        runCodCalc();
+      });
+      presetBar.appendChild(bGye);
+    }
+    panel.appendChild(presetBar);
+  }
+
+  const kpiWrap = el("div", "cod-modal-kpis");
+  panel.appendChild(kpiWrap);
+
+  const tableWrap = el("div", "table-wrap");
+  const table = el("table", "data-table");
+  const thead = document.createElement("thead");
+  const htr = el("tr");
+  ["Devolución", "Entrega", "Contribución Pre-Pauta", "Utilidad Neta", "Margen Neto", "CPA Máximo", "Estado"].forEach((h) => {
+    htr.appendChild(el("th", null, h));
+  });
+  thead.appendChild(htr);
+  table.appendChild(thead);
+  const tbody = document.createElement("tbody");
+  table.appendChild(tbody);
+  tableWrap.appendChild(table);
+  panel.appendChild(tableWrap);
+
+  async function runCodCalc(ev) {
+    if (ev) ev.preventDefault();
+    errBox.classList.add("hidden");
+    errBox.textContent = "";
+    const retDecimal = (Number(retPctInput.value || "0") / 100).toFixed(4);
+    try {
+      const data = await apiFetch("/api/v1/cod-simulator/simulate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          units_per_order: Number(unitsSel.value),
+          total_sale_price_usd: priceInput.value,
+          unit_supplier_cost_usd: costInput.value,
+          shipping_cost_usd: shipInput.value,
+          return_shipping_cost_usd: retShipInput.value,
+          target_cpa_usd: cpaInput.value,
+          return_rate: retDecimal,
+        }),
+      });
+
+      clearNode(kpiWrap);
+      addMetaItem(kpiWrap, "Utilidad Neta Esperada", fmtUsd(data.expected_net_profit_usd), signClass(data.expected_net_profit_usd));
+      addMetaItem(kpiWrap, "CPA Máximo (Break-Even)", fmtUsd(data.max_cpa_usd));
+      addMetaItem(kpiWrap, "Tasa Límite Devolución", String(data.max_return_rate_pct) + "%");
+      addMetaItem(kpiWrap, "Viabilidad (" + data.units_per_order + "x)", data.viability_status, data.is_viable ? "pos" : "neg");
+
+      clearNode(tbody);
+      data.stress_matrix.forEach((row) => {
+        const tr = el("tr");
+        tr.appendChild(el("td", "mono", String(row.return_rate_pct) + "%"));
+        tr.appendChild(el("td", "mono", String(row.delivery_rate_pct) + "%"));
+        tr.appendChild(el("td", "num", fmtUsd(row.pre_ad_contribution_usd)));
+        tr.appendChild(el("td", "num " + signClass(row.expected_net_profit_usd), fmtUsd(row.expected_net_profit_usd)));
+        tr.appendChild(el("td", "num", String(row.expected_net_margin_pct) + "%"));
+        tr.appendChild(el("td", "num", fmtUsd(row.max_cpa_usd)));
+        const tdSt = el("td");
+        tdSt.appendChild(makePill(row.is_viable ? "VIABLE" : "NO VIABLE", row.is_viable ? "ok" : "danger"));
+        tr.appendChild(tdSt);
+        tbody.appendChild(tr);
+      });
+    } catch (err) {
+      errBox.textContent = "Error de simulación: " + err.message;
+      errBox.classList.remove("hidden");
+    }
+  }
+
+  form.addEventListener("submit", runCodCalc);
+  backdrop.addEventListener("click", (e) => {
+    if (e.target === backdrop) backdrop.remove();
+  });
+
+  backdrop.appendChild(panel);
+  document.body.appendChild(backdrop);
+  await runCodCalc();
 }
 
 /* ======================== EVENTOS ======================== */
