@@ -1,0 +1,761 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>DROPI INTELLIGENCE — Panel Local (Solo Lectura)</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" aria-label="Navegación principal">
+      <div class="brand">
+        <div class="brand-mark">DI</div>
+        <div>
+          <div class="brand-title">DROPI INTELLIGENCE</div>
+          <div class="brand-sub">Ecuador · Local-First · Solo Lectura</div>
+        </div>
+      </div>
+
+      <nav class="nav-list">
+        <button type="button" class="nav-btn active" data-view="dashboard">Dashboard Ejecutivo</button>
+        <button type="button" class="nav-btn" data-view="radar">Radar de Oportunidades</button>
+        <button type="button" class="nav-btn" data-view="compare">Comparador Longitudinal</button>
+        <button type="button" class="nav-btn" data-view="watchlist">Watchlist y Cotización</button>
+        <button type="button" class="nav-btn" data-view="market-validation">Validación Externa HITL</button>
+        <button type="button" class="nav-btn" data-view="product">Detalle de Producto</button>
+        <button type="button" class="nav-btn" data-view="simulator">Simulador COD What-If</button>
+        <button type="button" class="nav-btn" data-view="audit">Ingestas y Auditoría</button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="pill pill-readonly">MODO SOLO LECTURA</div>
+        <p class="sidebar-note">Bind exclusivo: <code>127.0.0.1</code><br>Cero CDN · Zero-PII · Sin órdenes</p>
+      </div>
+    </aside>
+
+    <main class="main-content">
+      <header class="topbar">
+        <div>
+          <h1 id="page-title">Dashboard Ejecutivo</h1>
+          <p id="page-subtitle" class="subtitle">Inteligencia comercial determinista (USD · COD Ecuador)</p>
+        </div>
+        <div class="topbar-actions">
+          <span id="sqlite-status-pill" class="pill pill-neutral">SQLite: cargando...</span>
+          <button type="button" id="btn-refresh" class="btn btn-secondary">Actualizar</button>
+        </div>
+      </header>
+
+      <div class="scope-banner" role="note">
+        <strong>Alcance verificado:</strong> Los datos mostrados corresponden exclusivamente al último lote ingerido y
+        <strong>no representan necesariamente el catálogo completo de Dropi Ecuador</strong>. Toda puntuación y cálculo COD
+        se ejecuta en el backend determinista (<code>Decimal</code>).
+      </div>
+
+      <div id="global-error" class="alert alert-error hidden" role="alert"></div>
+
+      <!-- VISTA A: DASHBOARD EJECUTIVO -->
+      <section id="view-dashboard" class="view-section">
+        <div id="kpi-grid" class="kpi-grid"></div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2>Estado del Último Lote e Integridad Local</h2>
+          </div>
+          <div id="dashboard-meta" class="meta-grid"></div>
+        </div>
+      </section>
+
+      <!-- VISTA B: RADAR DE OPORTUNIDADES -->
+      <section id="view-radar" class="view-section hidden">
+        <div class="card">
+          <div class="controls-bar">
+            <input type="search" id="radar-search" class="input" placeholder="Buscar por ID o nombre...">
+            <select id="radar-reason" class="select" aria-label="Filtrar por motivo de descarte">
+              <option value="">Todos los motivos</option>
+              <option value="INSUFFICIENT_NET_MARGIN">INSUFFICIENT_NET_MARGIN</option>
+              <option value="INSUFFICIENT_PRE_AD_CONTRIBUTION">INSUFFICIENT_PRE_AD_CONTRIBUTION</option>
+              <option value="NEGATIVE_OR_ZERO_NET_PROFIT">NEGATIVE_OR_ZERO_NET_PROFIT</option>
+              <option value="UNKNOWN_SHIPPING">UNKNOWN_SHIPPING</option>
+              <option value="LOW_STOCK">LOW_STOCK</option>
+              <option value="FULL_PRODUCT_OOS">FULL_PRODUCT_OOS</option>
+            </select>
+            <select id="radar-sort-by" class="select" aria-label="Ordenar por">
+              <option value="score">Ordenar: DROPI-SCORE</option>
+              <option value="net_margin">Ordenar: Margen Neto %</option>
+              <option value="net_profit">Ordenar: Beneficio Neto USD</option>
+              <option value="stock">Ordenar: Stock Total</option>
+              <option value="suggested_price">Ordenar: Precio Sugerido</option>
+            </select>
+            <select id="radar-sort-dir" class="select" aria-label="Dirección de orden">
+              <option value="desc">Descendente</option>
+              <option value="asc">Ascendente</option>
+            </select>
+            <label class="checkbox-label">
+              <input type="checkbox" id="radar-include-rejected" checked>
+              <span>Incluir descartados</span>
+            </label>
+          </div>
+
+          <div id="radar-count-bar" class="table-meta"></div>
+
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>ID / Producto</th>
+                  <th>Tipo</th>
+                  <th>Sugerido</th>
+                  <th>Costo Prov.</th>
+                  <th>Peor Flete (UIO/GYE)</th>
+                  <th>Contrib. Pre-Pauta</th>
+                  <th>Beneficio Neto</th>
+                  <th>Margen Neto</th>
+                  <th>DROPI-SCORE</th>
+                  <th>Stock</th>
+                  <th>Hard Gatekeeper</th>
+                </tr>
+              </thead>
+              <tbody id="radar-tbody"></tbody>
+            </table>
+          </div>
+          <div id="radar-empty" class="empty-state hidden">No hay productos que coincidan con los filtros actuales.</div>
+        </div>
+      </section>
+
+      <!-- VISTA C: DETALLE DE PRODUCTO -->
+      <section id="view-product" class="view-section hidden">
+        <div id="product-empty" class="card empty-state">
+          Selecciona cualquier producto desde el <strong>Radar de Oportunidades</strong> para inspeccionar su detalle completo.
+        </div>
+
+        <div id="product-content" class="hidden">
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2 id="detail-name">Producto</h2>
+                <p id="detail-sub" class="subtitle"></p>
+              </div>
+              <div class="header-actions">
+                <button type="button" id="btn-add-watchlist" class="btn btn-secondary">Guardar en Watchlist</button>
+                <button type="button" id="btn-open-sim" class="btn btn-primary">Simular What-If</button>
+                <button type="button" id="btn-back-radar" class="btn btn-secondary">Volver al Radar</button>
+              </div>
+            </div>
+            <div id="detail-badges" class="badge-row"></div>
+            <div id="detail-meta" class="meta-grid"></div>
+          </div>
+
+          <div class="two-col">
+            <div class="card">
+              <div class="card-header">
+                <h3>Desglose Económico COD (Backend Decimal)</h3>
+              </div>
+              <div id="detail-financials" class="meta-grid"></div>
+            </div>
+            <div class="card">
+              <div class="card-header">
+                <h3>Reglas del Hard Gatekeeper</h3>
+              </div>
+              <div id="detail-gatekeeper"></div>
+            </div>
+          </div>
+
+          <div id="detail-variants-card" class="card hidden">
+            <div class="card-header">
+              <h3>Variantes y Stock Individual (VARIABLE)</h3>
+            </div>
+            <p class="field-note">Nota: En productos VARIABLE se ignora <code>root.stock</code> y se evalúa cada variante individualmente. <code>INVENTORY_DECREASE_SIGNAL</code> es una señal indirecta y nunca equivale a una venta confirmada.</p>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Variant ID</th>
+                    <th>SKU</th>
+                    <th>Atributos</th>
+                    <th>Costo Prov.</th>
+                    <th>Sugerido</th>
+                    <th>Stock</th>
+                    <th>Delta</th>
+                    <th>Señal</th>
+                    <th>Estado</th>
+                  </tr>
+                </thead>
+                <tbody id="detail-variants-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h3>Cotizaciones de Transporte COD Observadas</h3>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Ciudad</th>
+                    <th>Transportadora</th>
+                    <th>Servicio</th>
+                    <th>Modalidad</th>
+                    <th>Costo Flete (USD)</th>
+                    <th>Capturado UTC</th>
+                  </tr>
+                </thead>
+                <tbody id="detail-quotes-tbody"></tbody>
+              </table>
+            </div>
+            <div id="detail-quotes-empty" class="empty-state hidden">Sin cotizaciones de transporte registradas para este producto.</div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h3>Historial de Snapshots de Inventario</h3>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Snapshot</th>
+                    <th>Run ID</th>
+                    <th>Variant ID</th>
+                    <th>Costo</th>
+                    <th>Sugerido</th>
+                    <th>Stock</th>
+                    <th>Delta</th>
+                    <th>Señal</th>
+                    <th>Fecha UTC</th>
+                  </tr>
+                </thead>
+                <tbody id="detail-history-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- VISTA D: SIMULADOR FINANCIERO WHAT-IF -->
+      <section id="view-simulator" class="view-section hidden">
+        <div class="alert alert-warn">
+          <strong>Advertencia de Simulación:</strong> Los resultados mostrados son simulaciones financieras
+          <em>stateless</em> ejecutadas en el backend (<code>scoring.py</code> con <code>Decimal</code>).
+          <strong>No representan ganancias reales comprobadas</strong> ni modifican registros en SQLite.
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2>Simulador COD What-If (Stateless)</h2>
+          </div>
+          <form id="sim-form" class="sim-form">
+            <label class="form-field">
+              <span>Producto</span>
+              <select id="sim-product" class="select" required></select>
+            </label>
+            <label class="form-field">
+              <span>Precio de Venta Proyectado (USD)</span>
+              <input type="number" id="sim-price" class="input" step="0.01" min="0.01" placeholder="Ej. 39.99">
+            </label>
+            <label class="form-field">
+              <span>CPA Estimado (USD)</span>
+              <input type="number" id="sim-cpa" class="input" step="0.01" min="0" value="6.00">
+            </label>
+            <label class="form-field">
+              <span>Tasa de Devolución COD (0.00 - 0.95)</span>
+              <input type="number" id="sim-return" class="input" step="0.01" min="0" max="0.95" value="0.20">
+            </label>
+            <label class="form-field">
+              <span>Comisiones / Costos COD (USD)</span>
+              <input type="number" id="sim-fees" class="input" step="0.01" min="0" value="0.50">
+            </label>
+            <div class="form-actions">
+              <button type="submit" class="btn btn-primary">Calcular en Backend (Decimal)</button>
+            </div>
+          </form>
+        </div>
+
+        <div id="sim-result-card" class="card hidden">
+          <div class="card-header">
+            <h3 id="sim-result-title">Resultado de Simulación</h3>
+            <span id="sim-result-badge" class="pill"></span>
+          </div>
+          <p id="sim-result-disclaimer" class="field-note"></p>
+          <div id="sim-result-grid" class="meta-grid"></div>
+          <div id="sim-result-reasons" class="reasons-box"></div>
+        </div>
+      </section>
+
+      <!-- VISTA F: COMPARADOR LONGITUDINAL (FASE 2A) -->
+      <section id="view-compare" class="view-section hidden">
+        <div class="alert alert-warn">
+          <strong>Control de interpretación:</strong> Toda cobertura mostrada es <code>DECLARED</code> y
+          <strong>la cobertura externa nunca está certificada por el servidor</strong>. La ausencia de un producto
+          en una captura parcial no prueba eliminación en Dropi, y <code>STOCK_DECREASE</code> nunca equivale a venta confirmada.
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2>Comparador Longitudinal de Snapshots (Solo Lectura)</h2>
+          </div>
+          <form id="compare-form" class="sim-form">
+            <label class="form-field">
+              <span>Corrida Baseline (tA)</span>
+              <select id="compare-baseline" class="select" required></select>
+            </label>
+            <label class="form-field">
+              <span>Corrida Target (tB)</span>
+              <select id="compare-target" class="select" required></select>
+            </label>
+            <div class="form-actions">
+              <button type="submit" class="btn btn-primary">Comparar Corridas</button>
+            </div>
+          </form>
+        </div>
+
+        <div id="compare-results" class="hidden">
+          <div class="card">
+            <div class="card-header">
+              <h3>Evaluación de Comparabilidad</h3>
+              <div id="compare-status-badges" class="badge-row"></div>
+            </div>
+            <p id="compare-scope-notice" class="field-note"></p>
+            <div id="compare-meta-grid" class="meta-grid"></div>
+            <div id="compare-warnings" class="reasons-box"></div>
+          </div>
+
+          <div class="two-col">
+            <div class="card">
+              <div class="card-header">
+                <h3>Conteos por Tipo de Cambio (Entidades: SIMPLE + Variantes)</h3>
+              </div>
+              <div id="compare-change-counts" class="meta-grid"></div>
+            </div>
+            <div class="card">
+              <div class="card-header">
+                <h3>Disponibilidad a Nivel Producto (Unidades Independientes)</h3>
+              </div>
+              <p class="field-note">Unidad distinta: cuenta productos únicos (no sumar con entidades de cambio).</p>
+              <div id="compare-avail-counts" class="meta-grid"></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h3>Detalle de Variaciones y Alertas OOS</h3>
+              <select id="compare-list-filter" class="select" aria-label="Filtrar lista">
+                <option value="stock_decreases">STOCK_DECREASE</option>
+                <option value="stock_increases">STOCK_INCREASE</option>
+                <option value="partial_variant_oos">PARTIAL_VARIANT_OOS</option>
+                <option value="full_product_oos">FULL_PRODUCT_OOS</option>
+                <option value="new_products">NEW_PRODUCT</option>
+                <option value="products_not_returned">PRODUCT_NOT_RETURNED</option>
+              </select>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Product ID</th>
+                    <th>Variant ID</th>
+                    <th>Producto</th>
+                    <th>Tipo</th>
+                    <th>Stock tA</th>
+                    <th>Stock tB</th>
+                    <th>Delta</th>
+                    <th>Clasificación</th>
+                    <th>Nota</th>
+                  </tr>
+                </thead>
+                <tbody id="compare-tbody"></tbody>
+              </table>
+            </div>
+            <div id="compare-empty" class="empty-state hidden">Sin registros para esta clasificación en la comparación actual.</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- VISTA G: WATCHLIST LOCAL Y PLAN DE COTIZACIÓN (FASE 2A) -->
+      <section id="view-watchlist" class="view-section hidden">
+        <div class="alert alert-warn">
+          <strong>Modo Declarativo Local (Zero-PII):</strong> Los valores de stock reflejan el último snapshot histórico
+          (<code>source_run_id</code> / <code>observed_at_utc</code>), no tiempo real. El plan de cotización es
+          <code>DECLARATIVE_PLAN_ONLY</code>: este panel nunca invoca MCP ni ejecuta cotizaciones.
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2>Agregar / Actualizar Producto en Watchlist (Sin notas libres)</h2>
+          </div>
+          <form id="watchlist-form" class="sim-form">
+            <label class="form-field">
+              <span>Producto (Product ID)</span>
+              <select id="wl-product" class="select" required></select>
+            </label>
+            <label class="form-field">
+              <span>Prioridad</span>
+              <select id="wl-priority" class="select">
+                <option value="HIGH">HIGH</option>
+                <option value="MEDIUM" selected>MEDIUM</option>
+                <option value="LOW">LOW</option>
+              </select>
+            </label>
+            <label class="form-field">
+              <span>Motivo Controlado</span>
+              <select id="wl-reason" class="select">
+                <option value="MANUAL_REVIEW">MANUAL_REVIEW</option>
+                <option value="GATEKEEPER_APPROVED">GATEKEEPER_APPROVED</option>
+                <option value="HIGH_GROSS_MARGIN_UNKNOWN_SHIPPING">HIGH_GROSS_MARGIN_UNKNOWN_SHIPPING</option>
+                <option value="MONITOR_STOCK">MONITOR_STOCK</option>
+              </select>
+            </label>
+            <label class="form-field">
+              <span>Variant ID Fijada (Opcional en VARIABLE)</span>
+              <input type="number" id="wl-variant" class="input" min="1" placeholder="Vacío = auto mayor stock">
+            </label>
+            <div class="form-actions">
+              <button type="submit" class="btn btn-primary">Guardar en Watchlist</button>
+            </div>
+          </form>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2>Watchlist Local</h2>
+            <div id="wl-summary-badges" class="badge-row"></div>
+          </div>
+          <p id="wl-freshness-notice" class="field-note"></p>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>ID / Producto</th>
+                  <th>Prioridad / Motivo</th>
+                  <th>Stock Prod. / Var.</th>
+                  <th>Disponibilidad</th>
+                  <th>Quito (802)</th>
+                  <th>Guayaquil (732)</th>
+                  <th>Estado Planificación</th>
+                  <th>Snapshot UTC / Run</th>
+                  <th>Acción</th>
+                </tr>
+              </thead>
+              <tbody id="wl-tbody"></tbody>
+            </table>
+          </div>
+          <div id="wl-empty" class="empty-state hidden">La Watchlist local está vacía. Agrega productos desde el formulario superior o desde Detalle de Producto.</div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2>Plan de Cotización Selectiva (<code>DECLARATIVE_PLAN_ONLY</code>)</h2>
+            <div class="header-actions">
+              <select id="plan-batch-size" class="select" aria-label="Llamadas por lote">
+                <option value="2">Máx. 2 llamadas / lote</option>
+                <option value="3">Máx. 3 llamadas / lote</option>
+                <option value="4" selected>Máx. 4 llamadas / lote</option>
+              </select>
+              <button type="button" id="btn-load-plan" class="btn btn-secondary">Recalcular Plan</button>
+            </div>
+          </div>
+          <p id="plan-disclaimer" class="field-note"></p>
+          <div id="plan-meta" class="table-meta"></div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Lote</th>
+                  <th>Pending Quote ID</th>
+                  <th>Producto</th>
+                  <th>Variant ID</th>
+                  <th>Destino</th>
+                  <th>Motivo de Inclusión</th>
+                  <th>Run Referencia</th>
+                </tr>
+              </thead>
+              <tbody id="plan-tbody"></tbody>
+            </table>
+          </div>
+          <div id="plan-empty" class="empty-state hidden">No hay cotizaciones pendientes ejecutables en la Watchlist actual.</div>
+          <div id="plan-excluded-box" class="reasons-box"></div>
+        </div>
+      </section>
+
+      <!-- VISTA F: VALIDACIÓN EXTERNA HITL (FASE 2B) -->
+      <section id="view-market-validation" class="view-section hidden">
+        <div class="alert alert-warning" role="note">
+          <strong>Validación Externa HITL (Zero-PII · Sin scraping · Sin notas libres):</strong>
+          <code>INSUFFICIENT_EVIDENCE</code> indica únicamente que todavía no hay evidencia externa suficiente registrada;
+          no demuestra ausencia de demanda ni falta de potencial comercial. <code>dropi_score_v1</code> y el Hard Gatekeeper
+          permanecen congelados. Este panel no realiza llamadas externas implícitas.
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2>Watchlist — Validación de Mercado Independiente</h2>
+            <div id="mv-badges" class="header-badges"></div>
+          </div>
+          <p id="mv-notice" class="table-meta"></p>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>ID</th>
+                  <th>Producto</th>
+                  <th class="num">DROPI-SCORE (Congelado)</th>
+                  <th>Validación Externa</th>
+                  <th>Demanda Externa</th>
+                  <th>Competencia</th>
+                  <th>Calidad (Gral / Demanda)</th>
+                  <th>Reseñas Verif.</th>
+                  <th>Conflictos</th>
+                  <th>Acción</th>
+                </tr>
+              </thead>
+              <tbody id="mv-tbody"></tbody>
+            </table>
+          </div>
+          <div id="mv-empty" class="empty-state hidden">No hay productos en Watchlist para validar.</div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2>Registrar Evidencia Externa HITL (Campos Estructurados)</h2>
+          </div>
+          <form id="mv-evidence-form" class="sim-form">
+            <div class="form-row">
+              <label for="mv-product-id">Producto Watchlist</label>
+              <select id="mv-product-id" class="select" required></select>
+            </div>
+            <div class="form-row">
+              <label for="mv-source-type">Fuente Autorizada (TTL Backend)</label>
+              <select id="mv-source-type" class="select" required>
+                <option value="MERCADOLIBRE_EC_HITL">MERCADOLIBRE_EC_HITL (TTL 168h)</option>
+                <option value="META_ADS_LIBRARY_HITL">META_ADS_LIBRARY_HITL (TTL 168h)</option>
+                <option value="TIKTOK_PUBLIC_HITL">TIKTOK_PUBLIC_HITL (TTL 168h)</option>
+                <option value="GOOGLE_SEARCH_TRENDS_HITL">GOOGLE_SEARCH_TRENDS_HITL (TTL 336h)</option>
+              </select>
+            </div>
+            <div class="form-row">
+              <label for="mv-obs-type">Tipo de Observación</label>
+              <select id="mv-obs-type" class="select" required>
+                <option value="PUBLISHED_PRICE">PUBLISHED_PRICE</option>
+                <option value="COMPETITION_LISTINGS">COMPETITION_LISTINGS</option>
+                <option value="PUBLIC_TRANSACTION_SIGNAL">PUBLIC_TRANSACTION_SIGNAL</option>
+                <option value="AD_ACTIVITY">AD_ACTIVITY</option>
+                <option value="SEARCH_INTEREST_OBSERVATION">SEARCH_INTEREST_OBSERVATION</option>
+              </select>
+            </div>
+            <div class="form-row">
+              <label for="mv-source-url">URL Pública Verificable</label>
+              <input type="url" id="mv-source-url" class="input" required placeholder="URL autorizada de la fuente (esquema seguro)">
+            </div>
+            <div class="form-row">
+              <label for="mv-match-conf">Correspondencia de Producto</label>
+              <select id="mv-match-conf" class="select" required>
+                <option value="MATCH_EXACT">MATCH_EXACT</option>
+                <option value="MATCH_CLOSE">MATCH_CLOSE</option>
+                <option value="MATCH_UNCERTAIN">MATCH_UNCERTAIN</option>
+                <option value="MISMATCH">MISMATCH</option>
+              </select>
+            </div>
+            <div class="form-row">
+              <label for="mv-ver-status">Verificación HITL</label>
+              <select id="mv-ver-status" class="select" required>
+                <option value="VERIFIED_HITL">VERIFIED_HITL</option>
+                <option value="UNVERIFIED">UNVERIFIED</option>
+                <option value="REJECTED_MISMATCH">REJECTED_MISMATCH</option>
+              </select>
+            </div>
+
+            <div id="mv-fields-price" class="form-row">
+              <label for="mv-price-amount">Precio Observado + Moneda + Comparabilidad</label>
+              <div class="controls-bar">
+                <input type="number" id="mv-price-amount" class="input" step="0.01" min="0.01" placeholder="Ej. 35.00">
+                <select id="mv-price-currency" class="select">
+                  <option value="USD">USD</option>
+                  <option value="UNKNOWN">UNKNOWN</option>
+                </select>
+                <select id="mv-price-comp" class="select">
+                  <option value="COMPARABLE_EXACT">COMPARABLE_EXACT</option>
+                  <option value="COMPARABLE_WITH_DIFFERENCES">COMPARABLE_WITH_DIFFERENCES</option>
+                  <option value="NOT_COMPARABLE">NOT_COMPARABLE</option>
+                  <option value="COMPARABILITY_UNKNOWN">COMPARABILITY_UNKNOWN</option>
+                </select>
+              </div>
+            </div>
+
+            <div id="mv-fields-comp" class="form-row hidden">
+              <label for="mv-listings-count">Publicaciones Observadas / Vendedores (opcional)</label>
+              <div class="controls-bar">
+                <input type="number" id="mv-listings-count" class="input" min="0" step="1" placeholder="Publicaciones (>= 0)">
+                <input type="number" id="mv-sellers-count" class="input" min="0" step="1" placeholder="Vendedores (opcional)">
+              </div>
+            </div>
+
+            <div id="mv-fields-tx" class="form-row hidden">
+              <label for="mv-sales-tier">Señal Pública Ventas / Reseñas Verificadas (separadas)</label>
+              <div class="controls-bar">
+                <select id="mv-sales-tier" class="select">
+                  <option value="">(Sin tier público de ventas)</option>
+                  <option value="NONE">NONE</option>
+                  <option value="LOW_1_TO_10">LOW_1_TO_10</option>
+                  <option value="MEDIUM_11_TO_50">MEDIUM_11_TO_50</option>
+                  <option value="HIGH_OVER_50">HIGH_OVER_50</option>
+                </select>
+                <input type="number" id="mv-reviews-count" class="input" min="0" step="1" placeholder="Reseñas verificadas (opcional)">
+              </div>
+            </div>
+
+            <div id="mv-fields-ads" class="form-row hidden">
+              <label for="mv-ads-count">Anuncios Activos Observados</label>
+              <input type="number" id="mv-ads-count" class="input" min="0" step="1" placeholder="Conteo de anuncios (>= 0)">
+            </div>
+
+            <div id="mv-fields-trends" class="form-row hidden">
+              <label for="mv-trends-index">Índice Trends (0..100) y Contexto Obligatorio</label>
+              <div class="controls-bar">
+                <input type="number" id="mv-trends-index" class="input" min="0" max="100" step="1" placeholder="Índice 0..100">
+                <select id="mv-trends-region" class="select">
+                  <option value="EC">EC</option>
+                  <option value="EC-P">EC-P</option>
+                  <option value="EC-G">EC-G</option>
+                  <option value="EC-A">EC-A</option>
+                  <option value="EC-M">EC-M</option>
+                  <option value="EC-OTHER">EC-OTHER</option>
+                </select>
+                <select id="mv-trends-window" class="select">
+                  <option value="LAST_7_DAYS">LAST_7_DAYS</option>
+                  <option value="LAST_30_DAYS">LAST_30_DAYS</option>
+                  <option value="LAST_90_DAYS">LAST_90_DAYS</option>
+                  <option value="LAST_12_MONTHS">LAST_12_MONTHS</option>
+                </select>
+                <select id="mv-trends-stype" class="select">
+                  <option value="WEB_SEARCH">WEB_SEARCH</option>
+                  <option value="YOUTUBE_SEARCH">YOUTUBE_SEARCH</option>
+                  <option value="GOOGLE_SHOPPING">GOOGLE_SHOPPING</option>
+                </select>
+                <select id="mv-trends-tmatch" class="select">
+                  <option value="EXACT_PRODUCT_NAME">EXACT_PRODUCT_NAME</option>
+                  <option value="GENERIC_CATEGORY_TERM">GENERIC_CATEGORY_TERM</option>
+                  <option value="BRAND_MODEL_TERM">BRAND_MODEL_TERM</option>
+                </select>
+                <select id="mv-trends-norm" class="select">
+                  <option value="SINGLE_TERM_STANDALONE">SINGLE_TERM_STANDALONE</option>
+                  <option value="MULTI_TERM_COMPARISON">MULTI_TERM_COMPARISON</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="form-actions">
+              <button type="submit" class="btn btn-primary">Registrar Evidencia HITL</button>
+            </div>
+          </form>
+        </div>
+
+        <div id="mv-history-card" class="card hidden">
+          <div class="card-header">
+            <h2 id="mv-history-title">Historial de Evidencia Externa</h2>
+            <button type="button" id="btn-close-mv-history" class="btn btn-secondary">Cerrar</button>
+          </div>
+          <div id="mv-trace-meta" class="meta-grid"></div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>ID</th>
+                  <th>Fuente</th>
+                  <th>Tipo</th>
+                  <th>Estado Efectivo</th>
+                  <th>Match</th>
+                  <th>Observado UTC</th>
+                  <th>Expira UTC</th>
+                  <th>Sustituido Por</th>
+                  <th>Acciones</th>
+                </tr>
+              </thead>
+              <tbody id="mv-history-tbody"></tbody>
+            </table>
+          </div>
+          <div id="mv-history-empty" class="empty-state hidden">Sin registros históricos de evidencia externa para este producto.</div>
+        </div>
+      </section>
+
+      <!-- VISTA E: HISTORIAL DE INGESTAS Y AUDITORÍA -->
+      <section id="view-audit" class="view-section hidden">
+        <div class="card">
+          <div class="card-header">
+            <h2>Historial de Ingestas (<code>snapshot_runs</code>)</h2>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Run ID</th>
+                  <th>Fecha UTC</th>
+                  <th>Productos</th>
+                  <th>Variantes</th>
+                  <th>Cotizaciones</th>
+                  <th>SHA-256</th>
+                  <th>Estado</th>
+                  <th>Idempotencia</th>
+                  <th>Consulta</th>
+                </tr>
+              </thead>
+              <tbody id="runs-tbody"></tbody>
+            </table>
+          </div>
+          <div id="runs-empty" class="empty-state hidden">Aún no existen corridas de ingesta registradas.</div>
+        </div>
+
+        <div id="run-detail-card" class="card hidden">
+          <div class="card-header">
+            <h3 id="run-detail-title">Detalle de Snapshot (Solo Lectura)</h3>
+            <button type="button" id="btn-close-run" class="btn btn-secondary">Cerrar</button>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Product ID</th>
+                  <th>Producto</th>
+                  <th>Tipo</th>
+                  <th>Variant ID</th>
+                  <th>Costo</th>
+                  <th>Sugerido</th>
+                  <th>Stock</th>
+                  <th>Delta</th>
+                  <th>Señal</th>
+                </tr>
+              </thead>
+              <tbody id="run-detail-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2>Registro de Auditoría (<code>audit_log</code> — MCPAllowlistGuard)</h2>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>ID</th>
+                  <th>Fecha UTC</th>
+                  <th>Actor</th>
+                  <th>Herramienta MCP</th>
+                  <th>Decisión</th>
+                  <th>Motivo</th>
+                </tr>
+              </thead>
+              <tbody id="audit-tbody"></tbody>
+            </table>
+          </div>
+          <div id="audit-empty" class="empty-state hidden">No hay eventos registrados en audit_log.</div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="/static/app.js" defer></script>
+</body>
+</html>
